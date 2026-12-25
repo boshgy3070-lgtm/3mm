@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "StudentSession": {
+      "title": "StudentSession",
+      "description": "Tracks a student or group journey across the 12 digital skills stages, summary progress, score, and completion lock.",
+      "type": "object",
+      "properties": {
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display name of the student or group."
+        },
+        "normalizedName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Trimmed and collapsed Arabic/Latin name used to detect duplicate entries."
+        },
+        "classId": {
+          "type": "string",
+          "enum": ["3م / أ", "3م / ب", "3م / ج"],
+          "description": "Classroom identifier selected by the student or updated by the teacher."
+        },
+        "currentStage": {
+          "type": "integer",
+          "description": "Last active stage index (1 to 12)."
+        },
+        "completedStageIds": {
+          "type": "array",
+          "description": "List of completed stage numbers (bounded to 12 unique items)."
+        },
+        "completedStagesCount": {
+          "type": "integer",
+          "description": "Number of completed stages (0 to 12)."
+        },
+        "totalCorrect": {
+          "type": "integer",
+          "description": "Total correctly answered items across submitted stages (0 to 94)."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total number of questions in the full journey (94)."
+        },
+        "scorePercent": {
+          "type": "integer",
+          "description": "Overall accuracy percentage rounded to integer (0 to 100)."
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Terminal lock flag; once true, the student cannot modify any answers."
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded when the journey was finalized and locked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded when the session was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded on each update."
+        }
+      },
+      "required": [
+        "studentName",
+        "normalizedName",
+        "classId",
+        "currentStage",
+        "completedStageIds",
+        "completedStagesCount",
+        "totalCorrect",
+        "totalQuestions",
+        "scorePercent",
+        "isCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StageSubmission": {
+      "title": "StageSubmission",
+      "description": "Detailed student answers and score for a single stage (1 to 12).",
+      "type": "object",
+      "properties": {
+        "stageId": {
+          "type": "integer",
+          "description": "Stage number (1 to 12)."
+        },
+        "answers": {
+          "type": "object",
+          "description": "Map of question item ID to the student's selected answer string."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of correct answers in this stage."
+        },
+        "totalCount": {
+          "type": "integer",
+          "description": "Total number of items in this stage."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this stage was submitted."
+        }
+      },
+      "required": [
+        "stageId",
+        "answers",
+        "correctCount",
+        "totalCount",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "StudentSession" },
+      "description": "Top-level summary documents for each student or group attempt."
+    },
+    "/sessions/{sessionId}/stageSubmissions/{stageId}": {
+      "schema": { "$ref": "StageSubmission" },
+      "description": "Per-stage answer maps linked to a student session and locked when the parent session is completed."
+    }
+  }
+}

@@ -1,0 +1,208 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'asab333asab@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStageId(stageId) {
+      return stageId is string
+        && stageId.matches('^([1-9]|1[0-2])$');
+    }
+
+    function isValidClass(classId) {
+      return classId is string && classId in ['3م / أ', '3م / ب', '3م / ج'];
+    }
+
+    function isValidSessionData(data) {
+      return data.keys().hasAll([
+          'studentName',
+          'normalizedName',
+          'classId',
+          'currentStage',
+          'completedStageIds',
+          'completedStagesCount',
+          'totalCorrect',
+          'totalQuestions',
+          'scorePercent',
+          'isCompleted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentName',
+          'normalizedName',
+          'classId',
+          'currentStage',
+          'completedStageIds',
+          'completedStagesCount',
+          'totalCorrect',
+          'totalQuestions',
+          'scorePercent',
+          'isCompleted',
+          'completedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.studentName is string
+        && data.studentName.size() >= 2
+        && data.studentName.size() <= 80
+        && data.normalizedName is string
+        && data.normalizedName.size() >= 2
+        && data.normalizedName.size() <= 80
+        && isValidClass(data.classId)
+        && data.currentStage is int
+        && data.currentStage >= 1
+        && data.currentStage <= 12
+        && data.completedStageIds is list
+        && data.completedStageIds.size() <= 12
+        && (data.completedStageIds.size() == 0 || data.completedStageIds[0] is int)
+        && data.completedStagesCount is int
+        && data.completedStagesCount >= 0
+        && data.completedStagesCount <= 12
+        && data.completedStagesCount == data.completedStageIds.size()
+        && data.totalQuestions is int
+        && data.totalQuestions == 94
+        && data.totalCorrect is int
+        && data.totalCorrect >= 0
+        && data.totalCorrect <= 94
+        && data.scorePercent is int
+        && data.scorePercent >= 0
+        && data.scorePercent <= 100
+        && data.isCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('completedAt' in data) || data.completedAt is timestamp);
+    }
+
+    function isValidStageSubmission(data, stageId) {
+      return data.keys().hasAll([
+          'stageId',
+          'answers',
+          'correctCount',
+          'totalCount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'stageId',
+          'answers',
+          'correctCount',
+          'totalCount',
+          'updatedAt'
+        ])
+        && data.stageId is int
+        && data.stageId >= 1
+        && data.stageId <= 12
+        && string(data.stageId) == stageId
+        && data.answers is map
+        && data.answers.size() <= 20
+        && data.correctCount is int
+        && data.correctCount >= 0
+        && data.correctCount <= 20
+        && data.totalCount is int
+        && data.totalCount >= 1
+        && data.totalCount <= 20
+        && data.correctCount <= data.totalCount
+        && data.updatedAt is timestamp;
+    }
+
+    match /sessions/{sessionId} {
+      // Classroom sessions contain only non-PII display names, class IDs, and quiz progress.
+      allow get: if isValidId(sessionId);
+      allow list: if resource.data.classId in ['3م / أ', '3م / ب', '3م / ج'];
+
+      allow create: if isValidId(sessionId)
+        && isValidSessionData(incoming())
+        && incoming().isCompleted == false
+        && !('completedAt' in incoming())
+        && incoming().completedStagesCount == 0
+        && incoming().totalCorrect == 0
+        && incoming().scorePercent == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sessionId)
+        && isValidSessionData(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Verified teacher transferring a student to another class
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'updatedAt']))
+          ||
+          // Action 2: Student saving progress BEFORE completing/locking the journey
+          (existing().isCompleted == false
+            && incoming().isCompleted == false
+            && !('completedAt' in incoming())
+            && incoming().classId == existing().classId
+            && incoming().studentName == existing().studentName
+            && incoming().normalizedName == existing().normalizedName
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentStage',
+              'completedStageIds',
+              'completedStagesCount',
+              'totalCorrect',
+              'scorePercent',
+              'updatedAt'
+            ]))
+          ||
+          // Action 3: Student finalizing and permanently locking the journey
+          (existing().isCompleted == false
+            && incoming().isCompleted == true
+            && incoming().completedAt == request.time
+            && incoming().classId == existing().classId
+            && incoming().studentName == existing().studentName
+            && incoming().normalizedName == existing().normalizedName
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isCompleted',
+              'completedAt',
+              'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(sessionId) && isAdmin();
+
+      match /stageSubmissions/{stageId} {
+        allow get: if isValidId(sessionId) && isValidStageId(stageId);
+        allow list: if isValidId(sessionId) && resource.data.stageId >= 1 && resource.data.stageId <= 12;
+
+        // Master Gate: writing answers is only allowed while parent session exists and is NOT completed/locked
+        allow create, update: if isValidId(sessionId)
+          && isValidStageId(stageId)
+          && isValidStageSubmission(incoming(), stageId)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sessions/$(sessionId))
+          && get(/databases/$(database)/documents/sessions/$(sessionId)).data.isCompleted == false;
+
+        allow delete: if isValidId(sessionId) && isValidStageId(stageId) && isAdmin();
+      }
+    }
+  }
+}
